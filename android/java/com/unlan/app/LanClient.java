@@ -20,7 +20,7 @@ import javax.crypto.spec.SecretKeySpec;
 public final class LanClient {
 
     public static final int DEFAULT_PORT = 47123;
-    private static final String ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    public static final int CODE_LENGTH = 2;
 
     public static final class Result {
         public final boolean ok;
@@ -35,38 +35,19 @@ public final class LanClient {
     private LanClient() {
     }
 
-    /** Crockford Base32 解码：忽略横杠空格，I/L 当 1，O 当 0，U 当 V。 */
+    /** 两位数字的配对码：只取数字（全角也认），转成 ASCII 字节当 HMAC 密钥。 */
     public static byte[] decodeCode(String text) {
-        int value = 0;
-        int bits = 0;
-        byte[] out = new byte[text.length()];
-        int count = 0;
-        for (char raw : text.toUpperCase().toCharArray()) {
-            if (raw == '-' || raw == ' ') {
-                continue;
-            }
-            char ch = raw;
-            if (ch == 'I' || ch == 'L') {
-                ch = '1';
-            } else if (ch == 'O') {
-                ch = '0';
-            } else if (ch == 'U') {
-                ch = 'V';
-            }
-            int index = ALPHABET.indexOf(ch);
-            if (index < 0) {
-                throw new IllegalArgumentException("bad character: " + raw);
-            }
-            value = (value << 5) | index;
-            bits += 5;
-            if (bits >= 8) {
-                out[count++] = (byte) ((value >> (bits - 8)) & 0xFF);
-                bits -= 8;
+        StringBuilder digits = new StringBuilder();
+        for (char c : text.toCharArray()) {
+            int value = Character.digit(c, 10);
+            if (value >= 0 && value <= 9) {
+                digits.append((char) ('0' + value));
             }
         }
-        byte[] trimmed = new byte[count];
-        System.arraycopy(out, 0, trimmed, 0, count);
-        return trimmed;
+        if (digits.length() != CODE_LENGTH) {
+            throw new IllegalArgumentException("code must be 2 digits");
+        }
+        return digits.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     public static Result unlock(String host, int port, String code, int timeoutMs) {
@@ -74,10 +55,10 @@ public final class LanClient {
         try {
             secret = decodeCode(code);
         } catch (IllegalArgumentException e) {
-            return new Result(false, "配对码里有不认识的字符");
+            return new Result(false, "配对码是 2 位数字");
         }
-        if (secret.length != 10) {
-            return new Result(false, "配对码长度不对，应该是 16 位（4 组 4 位）");
+        if (secret.length != CODE_LENGTH) {
+            return new Result(false, "配对码是 2 位数字");
         }
 
         Socket socket = new Socket();
@@ -144,7 +125,7 @@ public final class LanClient {
     private static String explain(String reason) {
         switch (reason) {
             case "bad_signature":
-                return "配对码不对（Mac 上执行 unlan code 看当前配对码）";
+                return "配对码不对（看 Mac 菜单栏面板里的配对码）";
             case "bad_challenge":
                 return "握手对不上，再点一次";
             case "nonce_expired_or_used":

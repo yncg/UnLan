@@ -12,23 +12,14 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "macos", "build", "unlan")
-ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 
 def decode_code(text: str) -> bytes:
-    value = 0
-    bits = 0
-    out = bytearray()
-    for ch in text.upper():
-        if ch in "- ":
-            continue
-        ch = {"I": "1", "L": "1", "O": "0", "U": "V"}.get(ch, ch)
-        value = (value << 5) | ALPHABET.index(ch)
-        bits += 5
-        if bits >= 8:
-            out.append((value >> (bits - 8)) & 0xFF)
-            bits -= 8
-    return bytes(out)
+    """两位数字配对码：取数字部分的 ASCII 字节当 HMAC 密钥。"""
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if len(digits) != 2:
+        raise SystemExit("配对码不是 2 位数字：%r" % text)
+    return digits.encode("ascii")
 
 
 def read_line(sock) -> dict:

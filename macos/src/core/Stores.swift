@@ -14,68 +14,34 @@ enum Paths {
     static var macIdFile: URL { supportDir.appendingPathComponent("mac-id.txt") }
 }
 
-/// 配对码：10 字节随机密钥，用 Crockford Base32 编成 16 个字符（80 位）。
-/// 只显示给用户抄到手机上一次，之后两边都用原始字节做 HMAC 密钥。
+/// 配对码：两位数字（00–99）。两位数字的 ASCII 字节直接当 HMAC 密钥。
+/// 只抄一次到手机上，之后两边都用这两个字节。
 enum PairCode {
-    private static let alphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
+    static let length = 2
 
     static func generateSecret() -> Data {
-        var bytes = [UInt8](repeating: 0, count: 10)
+        var bytes = [UInt8](repeating: 0, count: 2)
         let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
         precondition(status == errSecSuccess, "SecRandomCopyBytes failed")
-        return Data(bytes)
+        let value = (Int(bytes[0]) << 8 | Int(bytes[1])) % 100
+        return Data(String(format: "%02d", value).utf8)
     }
 
     static func encode(_ secret: Data) -> String {
-        var bits = 0
-        var value = 0
-        var out = ""
-        for byte in secret {
-            value = (value << 8) | Int(byte)
-            bits += 8
-            while bits >= 5 {
-                out.append(alphabet[(value >> (bits - 5)) & 0x1F])
-                bits -= 5
-            }
-        }
-        if bits > 0 {
-            out.append(alphabet[(value << (5 - bits)) & 0x1F])
-        }
-        // 每 4 位加一个横杠，方便手抄：ABCD-EFGH-JKMN-PQRS
-        var grouped: [String] = []
-        var index = out.startIndex
-        while index < out.endIndex {
-            let end = out.index(index, offsetBy: 4, limitedBy: out.endIndex) ?? out.endIndex
-            grouped.append(String(out[index..<end]))
-            index = end
-        }
-        return grouped.joined(separator: "-")
+        String(decoding: secret, as: UTF8.self)
     }
 
+    /// 只认数字；顺手把全角数字（４２）也归一成半角。
     static func decode(_ text: String) -> Data? {
-        var value = 0
-        var bits = 0
-        var bytes: [UInt8] = []
-        for raw in text.uppercased() {
-            var ch = raw
-            if ch == "I" || ch == "L" { ch = "1" }
-            if ch == "O" { ch = "0" }
-            if ch == "U" { ch = "V" }
-            guard let idx = alphabet.firstIndex(of: ch) else {
-                if ch == "-" || ch == " " { continue }
-                return nil
-            }
-            value = (value << 5) | idx
-            bits += 5
-            if bits >= 8 {
-                bytes.append(UInt8((value >> (bits - 8)) & 0xFF))
-                bits -= 8
-            }
+        var digits = ""
+        for ch in text {
+            guard let value = ch.wholeNumberValue, value >= 0, value <= 9 else { continue }
+            digits.append(Character(String(value)))
         }
-        return bytes.isEmpty ? nil : Data(bytes)
+        guard digits.count == length else { return nil }
+        return Data(digits.utf8)
     }
 
-    /// 宽松比较：忽略大小写、横杠、空格。
     static func matches(_ typed: String, secret: Data) -> Bool {
         guard let decoded = decode(typed) else { return false }
         return constantTimeEquals(decoded, secret)
@@ -92,7 +58,9 @@ func constantTimeEquals(_ a: Data, _ b: Data) -> Bool {
 /// 共享密钥与 Mac 身份标识的落盘存储（仅本机，权限 600）。
 enum LocalStore {
     static func loadSecret() -> Data? {
-        guard let data = try? Data(contentsOf: Paths.secretFile), data.count == 10 else { return nil }
+        guard let data = try? Data(contentsOf: Paths.secretFile),
+              data.count == PairCode.length,
+              PairCode.decode(String(decoding: data, as: UTF8.self)) != nil else { return nil }
         return data
     }
 

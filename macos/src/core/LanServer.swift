@@ -40,8 +40,10 @@ final class LanServer {
     private var running = false
 
     private let nonceTTL: TimeInterval = 20
-    private let maxFailures = 5
-    private let lockoutSeconds: TimeInterval = 60
+    private let maxFailures = 3
+    private let baseLockoutSeconds: TimeInterval = 60
+    private let maxLockoutSeconds: TimeInterval = 600
+    private var lockoutCount = 0
 
     init(port: UInt16 = LanServer.defaultPort, dryRun: Bool = false, unlocker: Unlocker = Unlocker()) {
         self.port = port
@@ -195,6 +197,7 @@ final class LanServer {
                 }
                 do {
                     let outcome = try unlocker.unlock(dryRun: dryRun)
+                    resetFailures()
                     emit("解锁成功（\(outcome)）")
                     record("已解锁这台 Mac", ok: true)
                     send(["v": 1, "t": "result", "ok": true, "reason": outcome], close: true)
@@ -267,6 +270,14 @@ final class LanServer {
         return Date().timeIntervalSince(issued) <= nonceTTL
     }
 
+    private func resetFailures() {
+        nonceLock.lock()
+        defer { nonceLock.unlock() }
+        failureTimes.removeAll()
+        lockoutCount = 0
+        lockedUntil = nil
+    }
+
     private func purgeExpiredNoncesLocked() {
         let cutoff = Date().addingTimeInterval(-nonceTTL)
         liveNonces = liveNonces.filter { $0.value > cutoff }
@@ -275,13 +286,15 @@ final class LanServer {
     private func noteFailure() {
         nonceLock.lock()
         defer { nonceLock.unlock() }
-        let cutoff = Date().addingTimeInterval(-lockoutSeconds)
+        let cutoff = Date().addingTimeInterval(-maxLockoutSeconds)
         failureTimes = failureTimes.filter { $0 > cutoff }
         failureTimes.append(Date())
         if failureTimes.count >= maxFailures {
-            lockedUntil = Date().addingTimeInterval(lockoutSeconds)
+            lockoutCount += 1
+            let seconds = min(baseLockoutSeconds * pow(2, Double(lockoutCount - 1)), maxLockoutSeconds)
+            lockedUntil = Date().addingTimeInterval(seconds)
             failureTimes.removeAll()
-            emit("失败次数过多，锁定 \(Int(lockoutSeconds)) 秒")
+            emit("失败次数过多，锁定 \(Int(seconds)) 秒")
         }
     }
 

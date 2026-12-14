@@ -87,7 +87,7 @@ public final class MainActivity extends Activity {
         final String code = codeField.getText().toString().trim();
         String rawHost = hostField.getText().toString().trim();
         if (TextUtils.isEmpty(code)) {
-            setStatus("先填配对码：Mac 上执行 unlan code", true);
+            setStatus("先填 2 位数字配对码", true);
             return;
         }
         if (TextUtils.isEmpty(rawHost)) {
