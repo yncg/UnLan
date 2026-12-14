@@ -1,5 +1,7 @@
 # UnLan — 同一 WiFi 下点一下就解锁 Mac
 
+仓库：<https://github.com/yncg/UnLan>（公共）
+
 当前版本：1.9（VERSION 文件为唯一来源，versionCode 10）
 
 只有一个功能：**打开安卓 App，点「解锁」，Mac 亮起来并输入密码进入桌面。**
