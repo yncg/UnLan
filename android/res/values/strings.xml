@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FingoLAN</string>
+    <string name="code_hint">配对码（Mac 上执行 fingo-lan code）</string>
+    <string name="host_hint">Mac 地址，如 192.168.0.126</string>
+    <string name="unlock">解 锁</string>
+</resources>

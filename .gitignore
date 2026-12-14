@@ -1,0 +1,10 @@
+# 构建产物
+macos/build/
+android/build/
+dist/
+
+# 签名密钥（丢了就无法覆盖升级同一个 app，自己留着）
+.keystore/
+
+# 系统垃圾
+.DS_Store
