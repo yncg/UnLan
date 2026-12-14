@@ -51,7 +51,21 @@ echo "== 安装到 $APP"
 rm -rf "$APP"
 ditto build/UnLan.app "$APP"
 chmod +x "$APP/Contents/MacOS/UnLan"
-codesign --force --sign - "$APP" >/dev/null 2>&1 || true
+
+# 用固定的本机自签身份签名：ad-hoc 每次重建 cdhash 都变，辅助功能授权会因此失效。
+SIGN_ID="${UNLAN_SIGN_ID:-}"
+if [ -z "$SIGN_ID" ]; then
+  SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null | sed -n '1s/.*"\(.*\)"/\1/p')"
+fi
+if [ -n "$SIGN_ID" ]; then
+  echo "== 签名身份：$SIGN_ID"
+  codesign --force --sign "$SIGN_ID" --identifier com.unlan.mac "$APP" >/dev/null 2>&1 \
+    || codesign --force --sign - --identifier com.unlan.mac "$APP" >/dev/null 2>&1 || true
+else
+  echo "== 没有可用的签名身份，退回 ad-hoc（每次重建都要重新授权辅助功能）"
+  codesign --force --sign - --identifier com.unlan.mac "$APP" >/dev/null 2>&1 || true
+fi
+codesign --verify --deep --strict "$APP" >/dev/null 2>&1 && echo "   签名校验通过" || echo "   WARN: 签名校验没通过"
 xattr -cr "$APP" 2>/dev/null || true
 
 echo "== 命令行工具"
@@ -73,13 +87,11 @@ cat > "$PLIST" <<PLISTEOF
   <key>Label</key><string>com.unlan.agent</string>
   <key>ProgramArguments</key>
   <array>
-    <string>$APP/Contents/MacOS/UnLan</string>
+    <string>/usr/bin/open</string>
+    <string>-a</string>
+    <string>$APP</string>
   </array>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key>
-  <dict>
-    <key>SuccessfulExit</key><false/>
-  </dict>
   <key>StandardOutPath</key><string>$LOG_DIR/agent.log</string>
   <key>StandardErrorPath</key><string>$LOG_DIR/agent.log</string>
 </dict>
@@ -88,6 +100,10 @@ PLISTEOF
 
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 launchctl enable "gui/$(id -u)/com.unlan.agent"
+
+# 用 LaunchServices 启动一次（TCC 认的是这个 App 身份）
+sleep 1
+open -a "$APP"
 
 cat <<TIP
 

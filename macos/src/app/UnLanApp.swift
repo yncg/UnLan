@@ -36,6 +36,10 @@ final class AppModel: ObservableObject {
         reloadSecrets()
         refreshLocalState()
         startServer()
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            self.promptAccessibilityOnceIfNeeded()
+        }
         let timer = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshLocalState() }
         }
@@ -143,6 +147,13 @@ final class AppModel: ObservableObject {
     func requestAccessibility() {
         _ = Unlocker().isAccessibilityTrusted(prompt: true)
         openAccessibilityPane()
+    }
+
+    /// 启动时若还没授权，主动弹一次，让系统把「这个签名的 App」记进列表。
+    func promptAccessibilityOnceIfNeeded() {
+        guard !Unlocker().isAccessibilityTrusted() else { return }
+        _ = Unlocker().isAccessibilityTrusted(prompt: true)
+        refreshLocalState()
     }
 
     func openAccessibilityPane() {

@@ -27,7 +27,7 @@ final class Unlocker {
     private let postWakeDelay: TimeInterval
     private let keystrokeDelay: TimeInterval
 
-    init(postWakeDelay: TimeInterval = 0.6, keystrokeDelay: TimeInterval = 0.01) {
+    init(postWakeDelay: TimeInterval = 0.9, keystrokeDelay: TimeInterval = 0.012) {
         self.postWakeDelay = postWakeDelay
         self.keystrokeDelay = keystrokeDelay
     }
@@ -45,6 +45,7 @@ final class Unlocker {
         return AXIsProcessTrusted()
     }
 
+    /// 仅供日志诊断：锁屏时本来就该是 true。
     func isSecureInputEnabled() -> Bool {
         IsSecureEventInputEnabled()
     }
@@ -69,13 +70,15 @@ final class Unlocker {
     }
 
     /// dryRun = true 时只做全部检查、不输入任何内容，用于联调。
+    ///
+    /// 注意：**不要**因为「安全输入」处于开启就拒绝。登录窗口的密码框本身就是安全输入域，
+    /// 锁屏时 `IsSecureEventInputEnabled()` 必然为 true；我们唯一要输入的地方正好就是它。
     func unlock(dryRun: Bool) throws -> String {
         let wasLocked = isScreenLocked()
         if dryRun {
             return "dry-run(locked=\(wasLocked), accessibility=\(isAccessibilityTrusted()), password=\(PasswordStore.load() != nil))"
         }
         guard wasLocked else { throw UnlockFailure.screenNotLocked }
-        if isSecureInputEnabled() { throw UnlockFailure.secureInputActive }
         guard isAccessibilityTrusted() else { throw UnlockFailure.accessibilityMissing }
         guard let password = PasswordStore.load(), !password.isEmpty else {
             throw UnlockFailure.passwordNotSet
@@ -87,7 +90,7 @@ final class Unlocker {
         guard isScreenLocked() else { throw UnlockFailure.screenNotLocked }
 
         try typeAndSubmit(password)
-        return "unlocked"
+        return "unlocked(secureInput=\(isSecureInputEnabled()))"
     }
 
     private func typeAndSubmit(_ password: String) throws {
