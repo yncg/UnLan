@@ -1,16 +1,18 @@
-# FingoLAN — 同一 WiFi 下点一下就解锁 Mac
+# UnLan — 同一 WiFi 下点一下就解锁 Mac
+
+当前版本：1.1（VERSION 文件为唯一来源，versionCode 2）
 
 只有一个功能：**打开安卓 App，点「解锁」，Mac 亮起来并输入密码进入桌面。**
 
 - 传输：局域网 TCP + Bonjour 自动发现（不用填 IP），不需要蓝牙。
-- 认证：Mac 发一次性 32 字节 nonce（20 秒有效、用完即废），手机用配对码里的 10 字节密钥算 `HMAC-SHA256("FINGOLAN-V1|<nonce>|<macId>")`。明文配对码不上网。
+- 认证：Mac 发一次性 32 字节 nonce（20 秒有效、用完即废），手机用配对码里的 10 字节密钥算 `HMAC-SHA256("UNLAN-V1|<nonce>|<macId>")`。明文配对码不上网。
 - 只认锁屏：Mac 屏幕没锁时直接拒绝（不会把密码敲进前台应用）。
 - 密码只在 Mac 的 Keychain 里，永不发送。
 
 ## 组成
 
 ```
-macos/     fingo-lan 守护进程（Swift，无第三方依赖）+ LaunchAgent 安装脚本
+macos/     unlan 守护进程（Swift，无第三方依赖）+ LaunchAgent 安装脚本
 android/   安卓客户端（纯 Java + 原生控件，aapt2/javac/d8 直接打包，不用 Gradle）
 scripts/   协议自检脚本
 ```
@@ -19,18 +21,18 @@ scripts/   协议自检脚本
 
 ```bash
 cd macos && ./build.sh --install
-fingo-lan code            # 抄下配对码
-fingo-lan set-password    # 存登录密码
+unlan code            # 抄下配对码
+unlan set-password    # 存登录密码
 ```
 
-然后把 `~/Library/Application Support/FingoLAN/fingo-lan` 加到
+然后把 `~/Library/Application Support/UnLan/unlan` 加到
 **系统设置 → 隐私与安全性 → 辅助功能**（不给权限就只能连接、不能输入密码）。
 
 ## 装手机端
 
 ```bash
-cd android && ./build.sh          # 产出 dist/fingo-lan.apk
-adb install -r ../dist/fingo-lan.apk
+cd android && ./build.sh          # 产出 dist/unlan.apk
+adb install -r ../dist/unlan.apk
 ```
 
 打开 App：填一次配对码，Mac 地址由局域网自动发现（也可以手填 `192.168.0.126` 或 `192.168.0.126:47123`），
@@ -40,12 +42,13 @@ adb install -r ../dist/fingo-lan.apk
 
 | 命令 | 作用 |
 |---|---|
-| `fingo-lan serve [--dry-run] [--port N]` | 启动服务（LaunchAgent 已在跑，一般不用手敲） |
-| `fingo-lan code` | 显示当前配对码 |
-| `fingo-lan reset` | 换新配对码（手机要重填） |
-| `fingo-lan set-password` | 保存登录密码到 Keychain |
-| `fingo-lan unlock --dry-run` | 本地试一次，只检查不输入 |
-| `fingo-lan status` | 看权限、密码、锁屏状态 |
+| `unlan serve [--dry-run] [--port N]` | 启动服务（LaunchAgent 已在跑，一般不用手敲） |
+| `unlan code` | 显示当前配对码 |
+| `unlan reset` | 换新配对码（手机要重填） |
+| `unlan set-password` | 保存登录密码到 Keychain |
+| `unlan unlock --dry-run` | 本地试一次，只检查不输入 |
+| `unlan status` | 看权限、密码、锁屏状态 |
+| `unlan version` | 显示版本号 |
 
 ## 协议
 

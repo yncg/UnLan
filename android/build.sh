@@ -18,10 +18,13 @@ for tool in aapt2 d8 zipalign apksigner; do
   fi
 done
 
+VERSION_NAME="$(sed -n 1p ../VERSION)"
+VERSION_CODE="$(sed -n 2p ../VERSION)"
+
 OUT=build
-KEYSTORE=../.keystore/fingolan.jks
-KS_PASS=fingolan
-KS_ALIAS=fingolan
+KEYSTORE=../.keystore/unlan.jks
+KS_PASS=unlanapp
+KS_ALIAS=unlan
 
 rm -rf "$OUT"
 mkdir -p "$OUT/compiled" "$OUT/gen" "$OUT/classes" "$OUT/dex" ../dist
@@ -37,8 +40,8 @@ echo "== 链接资源"
   --java "$OUT/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
-  --version-code 1 \
-  --version-name 1.0 \
+  --version-code "$VERSION_CODE" \
+  --version-name "$VERSION_NAME" \
   "$OUT/compiled/res.zip"
 
 echo "== 编译 Java"
@@ -60,14 +63,14 @@ if [ ! -f "$KEYSTORE" ]; then
   "$KEYTOOL" -genkeypair -keystore "$KEYSTORE" -storetype PKCS12 \
     -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
     -storepass "$KS_PASS" -keypass "$KS_PASS" \
-    -dname "CN=FingoLAN, OU=Local, O=Local, L=Local, ST=Local, C=CN" >/dev/null
+    -dname "CN=UnLan, OU=Local, O=Local, L=Local, ST=Local, C=CN" >/dev/null
   echo "   已生成签名密钥 ${KEYSTORE}（后续升级同一个 app 必须用同一个密钥）"
 fi
 "$BUILD_TOOLS/apksigner" sign \
   --ks "$KEYSTORE" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" \
   --ks-key-alias "$KS_ALIAS" \
-  --out ../dist/fingo-lan.apk "$OUT/aligned.apk"
-"$BUILD_TOOLS/apksigner" verify --print-certs ../dist/fingo-lan.apk | head -4
+  --out ../dist/unlan.apk "$OUT/aligned.apk"
+"$BUILD_TOOLS/apksigner" verify --print-certs ../dist/unlan.apk | head -4
 
-ls -lh ../dist/fingo-lan.apk
-echo "完成：dist/fingo-lan.apk"
+ls -lh ../dist/unlan.apk
+echo "完成：dist/unlan.apk"

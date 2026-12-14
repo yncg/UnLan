@@ -54,7 +54,7 @@ final class Unlocker {
         let status = IOPMAssertionCreateWithName(
             kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
             IOPMAssertionLevel(kIOPMAssertionLevelOn),
-            "FingoLAN wake display" as CFString,
+            "UnLan wake display" as CFString,
             &assertionID
         )
         if status == kIOReturnSuccess { IOPMAssertionRelease(assertionID) }

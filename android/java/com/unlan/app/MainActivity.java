@@ -1,4 +1,4 @@
-package com.fingolan.app;
+package com.unlan.app;
 
 import android.app.Activity;
 import android.content.Context;
@@ -22,8 +22,8 @@ import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
 
-    private static final String SERVICE_TYPE = "_fingolan._tcp.";
-    private static final String PREFS = "fingolan";
+    private static final String SERVICE_TYPE = "_unlan._tcp.";
+    private static final String PREFS = "unlan";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -87,7 +87,7 @@ public final class MainActivity extends Activity {
         final String code = codeField.getText().toString().trim();
         String rawHost = hostField.getText().toString().trim();
         if (TextUtils.isEmpty(code)) {
-            setStatus("先填配对码：Mac 上执行 fingo-lan code", true);
+            setStatus("先填配对码：Mac 上执行 unlan code", true);
             return;
         }
         if (TextUtils.isEmpty(rawHost)) {
@@ -183,7 +183,7 @@ public final class MainActivity extends Activity {
 
         @Override
         public void onServiceFound(NsdServiceInfo serviceInfo) {
-            if (!serviceInfo.getServiceType().contains("_fingolan")) {
+            if (!serviceInfo.getServiceType().contains("_unlan")) {
                 return;
             }
             if (resolving) {
@@ -234,7 +234,7 @@ public final class MainActivity extends Activity {
         try {
             WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             if (wifi != null) {
-                multicastLock = wifi.createMulticastLock("fingolan");
+                multicastLock = wifi.createMulticastLock("unlan");
                 multicastLock.setReferenceCounted(false);
                 multicastLock.acquire();
             }

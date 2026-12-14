@@ -7,7 +7,7 @@ import Network
 ///   mac -> phone  {"v":1,"t":"chal","nonce":"<b64>","mac":"<uuid>","name":"<主机名>"}
 ///   phone -> mac  {"v":1,"t":"unlock","nonce":"<b64>","mac":"<uuid>","sig":"<b64 HMAC-SHA256>"}
 ///   mac -> phone  {"v":1,"t":"result","ok":true/false,"reason":"..."}
-/// 签名内容：FINGOLAN-V1|<nonce>|<macId>，密钥是配对码里的 10 字节。
+/// 签名内容：UNLAN-V1|<nonce>|<macId>，密钥是配对码里的 10 字节。
 final class LanServer {
     private let port: UInt16
     private let unlocker: Unlocker
@@ -16,7 +16,7 @@ final class LanServer {
     private let macId: String
     private let serviceName: String
 
-    private let queue = DispatchQueue(label: "com.fingolan.server")
+    private let queue = DispatchQueue(label: "com.unlan.server")
     private let nonceLock = NSLock()
     private var liveNonces: [String: Date] = [:]
     private var failureTimes: [Date] = []
@@ -40,24 +40,24 @@ final class LanServer {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
-            throw NSError(domain: "FingoLAN", code: 1,
+            throw NSError(domain: "UnLan", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "invalid port \(port)"])
         }
         let listener = try NWListener(using: params, on: nwPort)
-        listener.service = NWListener.Service(name: serviceName, type: "_fingolan._tcp")
+        listener.service = NWListener.Service(name: serviceName, type: "_unlan._tcp")
         listener.newConnectionHandler = { [weak self] connection in
             self?.accept(connection)
         }
         listener.stateUpdateHandler = { state in
             switch state {
             case .ready:
-                log("listening on tcp/\(self.port) as \"\(self.serviceName)\" (Bonjour _fingolan._tcp)")
+                log("listening on tcp/\(self.port) as \"\(self.serviceName)\" (Bonjour _unlan._tcp)")
                 log("macId=\(self.macId) dryRun=\(self.dryRun)")
                 if !self.unlocker.isAccessibilityTrusted() {
                     log("WARN: 还没有辅助功能权限，解锁会失败（系统设置 > 隐私与安全性 > 辅助功能 里加上本程序）")
                 }
                 if PasswordStore.load() == nil {
-                    log("WARN: 还没设置登录密码，先执行 fingo-lan set-password")
+                    log("WARN: 还没设置登录密码，先执行 unlan set-password")
                 }
             case .failed(let error):
                 log("listener failed: \(error)")
@@ -196,7 +196,7 @@ final class LanServer {
 
     private func verify(signature: String, nonce: String) -> Bool {
         guard let provided = Data(base64Encoded: signature) else { return false }
-        let message = Data("FINGOLAN-V1|\(nonce)|\(macId)".utf8)
+        let message = Data("UNLAN-V1|\(nonce)|\(macId)".utf8)
         let key = SymmetricKey(data: secret)
         let expected = Data(HMAC<SHA256>.authenticationCode(for: message, using: key))
         return constantTimeEquals(provided, expected)

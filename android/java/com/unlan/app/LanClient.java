@@ -1,4 +1,4 @@
-package com.fingolan.app;
+package com.unlan.app;
 
 import android.util.Base64;
 
@@ -16,7 +16,7 @@ import java.nio.charset.StandardCharsets;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-/** 和 Mac 上 fingo-lan 服务说话的唯一通道：一行一个 JSON，HMAC-SHA256 挑战应答。 */
+/** 和 Mac 上 unlan 服务说话的唯一通道：一行一个 JSON，HMAC-SHA256 挑战应答。 */
 public final class LanClient {
 
     public static final int DEFAULT_PORT = 47123;
@@ -102,7 +102,7 @@ public final class LanClient {
                 return new Result(false, "握手失败：Mac 返回的数据不认识");
             }
 
-            String payload = "FINGOLAN-V1|" + nonce + "|" + macId;
+            String payload = "UNLAN-V1|" + nonce + "|" + macId;
             Mac hmac = Mac.getInstance("HmacSHA256");
             hmac.init(new SecretKeySpec(secret, "HmacSHA256"));
             String signature = Base64.encodeToString(
@@ -127,7 +127,7 @@ public final class LanClient {
             }
             return new Result(false, explain(result.optString("reason", "")));
         } catch (SocketTimeoutException e) {
-            return new Result(false, "超时了：Mac 上的 fingo-lan serve 在运行吗？");
+            return new Result(false, "超时了：Mac 上的 unlan serve 在运行吗？");
         } catch (ConnectException e) {
             return new Result(false, "连不上 " + host + ":" + port + "（防火墙？不在同一网段？）");
         } catch (Exception e) {
@@ -144,7 +144,7 @@ public final class LanClient {
     private static String explain(String reason) {
         switch (reason) {
             case "bad_signature":
-                return "配对码不对（Mac 上执行 fingo-lan code 看当前配对码）";
+                return "配对码不对（Mac 上执行 unlan code 看当前配对码）";
             case "bad_challenge":
                 return "握手对不上，再点一次";
             case "nonce_expired_or_used":
@@ -156,7 +156,7 @@ public final class LanClient {
             case "accessibility_missing":
                 return "Mac 上没给「辅助功能」权限（系统设置 > 隐私与安全性 > 辅助功能）";
             case "password_not_set":
-                return "Mac 上还没存登录密码（执行 fingo-lan set-password）";
+                return "Mac 上还没存登录密码（执行 unlan set-password）";
             case "secure_input_active":
                 return "Mac 正在安全输入状态，稍后再试";
             case "keyboard_event_failed":

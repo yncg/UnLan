@@ -11,7 +11,7 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.path.join(ROOT, "macos", "build", "fingo-lan")
+BIN = os.path.join(ROOT, "macos", "build", "unlan")
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 
@@ -46,7 +46,7 @@ def request(port: int, secret: bytes, tamper: bool = False):
         sock.sendall(b'{"v":1,"t":"hello"}\n')
         chal = read_line(sock)
         nonce, mac = chal["nonce"], chal["mac"]
-        sig = hmac.new(secret, f"FINGOLAN-V1|{nonce}|{mac}".encode(), hashlib.sha256).digest()
+        sig = hmac.new(secret, f"UNLAN-V1|{nonce}|{mac}".encode(), hashlib.sha256).digest()
         if tamper:
             sig = bytes([sig[0] ^ 0xFF]) + sig[1:]
         body = {"v": 1, "t": "unlock", "nonce": nonce, "mac": mac,
@@ -60,7 +60,7 @@ def replay(port: int, nonce: str, mac: str, secret: bytes):
     with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
         sock.sendall(b'{"v":1,"t":"hello"}\n')
         read_line(sock)
-        sig = hmac.new(secret, f"FINGOLAN-V1|{nonce}|{mac}".encode(), hashlib.sha256).digest()
+        sig = hmac.new(secret, f"UNLAN-V1|{nonce}|{mac}".encode(), hashlib.sha256).digest()
         body = {"v": 1, "t": "unlock", "nonce": nonce, "mac": mac,
                 "sig": base64.b64encode(sig).decode()}
         sock.sendall((json.dumps(body) + "\n").encode())

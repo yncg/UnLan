@@ -1,11 +1,11 @@
 import Foundation
 import Security
 
-/// App 私有目录：~/Library/Application Support/FingoLAN
+/// App 私有目录：~/Library/Application Support/UnLan
 enum Paths {
     static let supportDir: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("FingoLAN", isDirectory: true)
+        let dir = base.appendingPathComponent("UnLan", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
@@ -125,7 +125,7 @@ enum LocalStore {
 
 /// 登录密码只存 Keychain；必须 AfterFirstUnlock，否则锁屏时读不出来。
 enum PasswordStore {
-    private static let service = "com.fingolan.agent"
+    private static let service = "com.unlan.agent"
     private static let account = "login-password"
 
     static func save(_ password: String) throws {
@@ -145,11 +145,11 @@ enum PasswordStore {
             add.merge(attrs) { _, new in new }
             let addStatus = SecItemAdd(add as CFDictionary, nil)
             guard addStatus == errSecSuccess else {
-                throw NSError(domain: "FingoLAN", code: Int(addStatus),
+                throw NSError(domain: "UnLan", code: Int(addStatus),
                               userInfo: [NSLocalizedDescriptionKey: "Keychain add failed (\(addStatus))"])
             }
         } else if updateStatus != errSecSuccess {
-            throw NSError(domain: "FingoLAN", code: Int(updateStatus),
+            throw NSError(domain: "UnLan", code: Int(updateStatus),
                           userInfo: [NSLocalizedDescriptionKey: "Keychain update failed (\(updateStatus))"])
         }
     }

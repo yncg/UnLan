@@ -5,16 +5,17 @@ let defaultPort: UInt16 = 47123
 
 func usage() {
     let text = """
-    fingo-lan — 局域网一键解锁 Mac
+    unlan — 局域网一键解锁 Mac
 
     用法:
-      fingo-lan serve [--dry-run] [--port N]   启动服务（Bonjour 广播 _fingolan._tcp）
-      fingo-lan code                            显示配对码（没有就生成）
-      fingo-lan reset                           换一个新配对码（手机要重新填）
-      fingo-lan set-password [--password X]     把登录密码存进 Keychain（不给 --password 就从 stdin 读）
-      fingo-lan clear-password                  删除已存的密码
-      fingo-lan unlock [--dry-run]              不走网络，本地直接试一次解锁
-      fingo-lan status                          查看当前状态
+      unlan serve [--dry-run] [--port N]   启动服务（Bonjour 广播 _unlan._tcp）
+      unlan code                            显示配对码（没有就生成）
+      unlan reset                           换一个新配对码（手机要重新填）
+      unlan set-password [--password X]     把登录密码存进 Keychain（不给 --password 就从 stdin 读）
+      unlan clear-password                  删除已存的密码
+      unlan unlock [--dry-run]              不走网络，本地直接试一次解锁
+      unlan status                          查看当前状态
+      unlan version                         显示版本号
     """
     print(text)
 }
@@ -100,6 +101,12 @@ case "status":
     print("辅助功能权限:     \(Unlocker().isAccessibilityTrusted())")
     print("屏幕已锁:         \(Unlocker().isScreenLocked())")
     print("监听端口:         \(port)")
+
+case "version":
+    let versionFile = Paths.supportDir.appendingPathComponent("VERSION")
+    let installed = (try? String(contentsOf: versionFile, encoding: .utf8))?
+        .split(separator: "\n").first.map(String.init) ?? "dev"
+    print("UnLan \(installed)")
 
 case "-h", "--help", "help":
     usage()
