@@ -13,6 +13,7 @@ struct MenuView: View {
             pairingCard
             passwordCard
             accessibilityCard
+            if model.localNetworkBlocked { localNetworkCard }
             Divider()
             serviceRow
             Divider()
@@ -143,6 +144,24 @@ struct MenuView: View {
                 Button("去授权") { model.requestAccessibility() }
                     .controlSize(.small)
             }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    // MARK: - 本地网络
+
+    private var localNetworkCard: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "wifi.exclamationmark")
+                .font(.system(size: 14))
+                .foregroundStyle(Color.orange)
+            Text("本地网络权限")
+                .font(.system(size: 13, weight: .medium))
+            Spacer()
+            Button("去授权") { model.openLocalNetworkPane() }
+                .controlSize(.small)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)

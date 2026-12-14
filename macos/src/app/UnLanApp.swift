@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import Network
 import SwiftUI
 
 /// 界面与守护进程之间的唯一状态源。
@@ -19,10 +20,14 @@ final class AppModel: ObservableObject {
     @Published private(set) var copied = false
     @Published private(set) var activities: [LanServer.Activity] = []
     @Published private(set) var lastError: String?
+    @Published private(set) var localNetworkBlocked = false
 
     private var server: LanServer?
     private var ticker: Timer?
+    private var prober: NWBrowser?
     private var bootstrapped = false
+    private var logHandle: FileHandle?
+    private var activityToken: NSObjectProtocol?
 
     var version: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
@@ -33,11 +38,18 @@ final class AppModel: ObservableObject {
     func bootstrap() {
         guard !bootstrapped else { return }
         bootstrapped = true
+        // 不让 App Nap 把后台网络响应压成慢动作（无窗口的菜单栏 App 很容易被降频）
+        activityToken = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiated, .suddenTerminationDisabled],
+            reason: "UnLan 需要在锁屏时立即响应手机的解锁请求"
+        )
         reloadSecrets()
         refreshLocalState()
         startServer()
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            self.pokeLocalNetworkPrompt()
+            try? await Task.sleep(nanoseconds: 600_000_000)
             self.promptAccessibilityOnceIfNeeded()
         }
         let timer = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in
@@ -51,9 +63,18 @@ final class AppModel: ObservableObject {
 
     private func makeServer() -> LanServer {
         let server = LanServer()
+        server.onLog = { [weak self] line in
+            DispatchQueue.main.async { self?.appendLog(line) }
+        }
         server.onListeningChanged = { [weak self] listening in
             DispatchQueue.main.async {
                 self?.isListening = listening
+                if listening { self?.localNetworkBlocked = false }
+            }
+        }
+        server.onWaiting = { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.localNetworkBlocked = true
             }
         }
         server.onActivity = { [weak self] activity in
@@ -88,6 +109,26 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: - 配对码与密码
+
+    /// App 由 LaunchServices 拉起，stderr 不会进日志文件，自己写一份。
+    private func appendLog(_ line: String) {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        let text = "[\(formatter.string(from: Date()))] \(line)\n"
+        guard let data = text.data(using: .utf8) else { return }
+        if logHandle == nil {
+            let url = URL(fileURLWithPath: NSHomeDirectory())
+                .appendingPathComponent("Library/Logs/UnLan/app.log")
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                     withIntermediateDirectories: true)
+            if !FileManager.default.fileExists(atPath: url.path) {
+                FileManager.default.createFile(atPath: url.path, contents: nil)
+            }
+            logHandle = try? FileHandle(forWritingTo: url)
+            logHandle?.seekToEndOfFile()
+        }
+        logHandle?.write(data)
+    }
 
     func reloadSecrets() {
         let secret = LocalStore.loadOrCreateSecret()
@@ -149,6 +190,29 @@ final class AppModel: ObservableObject {
         openAccessibilityPane()
     }
 
+    /// 主动访问一次局域网服务，逼出系统的「本地网络」授权提示。
+    private func pokeLocalNetworkPrompt() {
+        let params = NWParameters.tcp
+        let browser = NWBrowser(for: .bonjour(type: LanServer.bonjourType, domain: nil), using: params)
+        browser.stateUpdateHandler = { [weak self] state in
+            DispatchQueue.main.async {
+                if case .waiting = state { self?.localNetworkBlocked = true }
+            }
+        }
+        browser.start(queue: .main)
+        prober = browser
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            self.prober?.cancel()
+            self.prober = nil
+        }
+    }
+
+    func openLocalNetworkPane() {
+        let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_LocalNetwork")!
+        NSWorkspace.shared.open(url)
+    }
+
     /// 启动时若还没授权，主动弹一次，让系统把「这个签名的 App」记进列表。
     func promptAccessibilityOnceIfNeeded() {
         guard !Unlocker().isAccessibilityTrusted() else { return }
@@ -176,8 +240,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let lockPath = Paths.supportDir.appendingPathComponent("app.lock").path
         lockFD = open(lockPath, O_CREAT | O_RDWR, 0o600)
         if lockFD >= 0 && flock(lockFD, LOCK_EX | LOCK_NB) != 0 {
-            NSApp.terminate(nil)
-            return
+            // 已有实例在跑：直接退，别用 NSApp.terminate（启动阶段可能退不干净，卡成僵尸）
+            exit(0)
         }
         AppModel.shared.bootstrap()
     }

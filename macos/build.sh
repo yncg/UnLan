@@ -45,7 +45,12 @@ echo "== 退出旧版本"
 launchctl bootout "gui/$(id -u)/com.unlan.agent" 2>/dev/null || true
 pkill -f "UnLan.app/Contents/MacOS/UnLan" 2>/dev/null || true
 pkill -f "UnLan/unlan serve" 2>/dev/null || true
-sleep 1
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  pgrep -f "UnLan.app/Contents/MacOS/UnLan" >/dev/null || break
+  sleep 0.5
+done
+pkill -9 -f "UnLan.app/Contents/MacOS/UnLan" 2>/dev/null || true
+sleep 0.5
 
 echo "== 安装到 $APP"
 rm -rf "$APP"
@@ -87,11 +92,13 @@ cat > "$PLIST" <<PLISTEOF
   <key>Label</key><string>com.unlan.agent</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/usr/bin/open</string>
-    <string>-a</string>
-    <string>$APP</string>
+    <string>$APP/Contents/MacOS/UnLan</string>
   </array>
   <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key><false/>
+  </dict>
   <key>StandardOutPath</key><string>$LOG_DIR/agent.log</string>
   <key>StandardErrorPath</key><string>$LOG_DIR/agent.log</string>
 </dict>
@@ -101,9 +108,16 @@ PLISTEOF
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 launchctl enable "gui/$(id -u)/com.unlan.agent"
 
-# 用 LaunchServices 启动一次（TCC 认的是这个 App 身份）
-sleep 1
-open -a "$APP"
+# 启动（LaunchAgent 已经在 bootstrap 时拉起来了，这里只做确认）
+for _ in 1 2 3 4 5 6 7 8; do
+  lsof -nP -iTCP:47123 -sTCP:LISTEN >/dev/null 2>&1 && break
+  sleep 0.5
+done
+if lsof -nP -iTCP:47123 -sTCP:LISTEN >/dev/null 2>&1; then
+  echo "== 服务已监听 tcp/47123"
+else
+  echo "== WARN: 还没监听，看看面板里的权限提示或 ~/Library/Logs/UnLan/app.log"
+fi
 
 cat <<TIP
 

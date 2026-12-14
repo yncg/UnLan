@@ -27,7 +27,7 @@ final class Unlocker {
     private let postWakeDelay: TimeInterval
     private let keystrokeDelay: TimeInterval
 
-    init(postWakeDelay: TimeInterval = 0.9, keystrokeDelay: TimeInterval = 0.012) {
+    init(postWakeDelay: TimeInterval = 0.35, keystrokeDelay: TimeInterval = 0.008) {
         self.postWakeDelay = postWakeDelay
         self.keystrokeDelay = keystrokeDelay
     }
@@ -50,23 +50,27 @@ final class Unlocker {
         IsSecureEventInputEnabled()
     }
 
-    func wakeDisplay() {
-        var assertionID: IOPMAssertionID = 0
-        let status = IOPMAssertionCreateWithName(
-            kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
-            IOPMAssertionLevel(kIOPMAssertionLevelOn),
-            "UnLan wake display" as CFString,
-            &assertionID
-        )
-        if status == kIOReturnSuccess { IOPMAssertionRelease(assertionID) }
+    /// 显示器是否已经睡了（没睡就完全不用叫醒，省掉一整段等待）。
+    func isDisplayAsleep() -> Bool {
+        CGDisplayIsAsleep(CGMainDisplayID()) != 0
+    }
 
+    /// 叫醒显示器。**不等进程退出**：caffeinate 自己会活 1 秒，
+    /// 以前用 `-t 2` 再 waitUntilExit，等于每次解锁先罚站 2 秒。
+    func wakeDisplay() {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/caffeinate")
-        process.arguments = ["-u", "-t", "2"]
+        process.arguments = ["-u", "-t", "1"]
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        try? process.run()
-        process.waitUntilExit()
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                try process.run()
+                process.waitUntilExit()
+            } catch {
+                // 叫不醒就算了，下面还会再确认一次锁屏状态
+            }
+        }
     }
 
     /// dryRun = true 时只做全部检查、不输入任何内容，用于联调。
@@ -84,8 +88,10 @@ final class Unlocker {
             throw UnlockFailure.passwordNotSet
         }
 
-        wakeDisplay()
-        if postWakeDelay > 0 { Thread.sleep(forTimeInterval: postWakeDelay) }
+        if isDisplayAsleep() {
+            wakeDisplay()
+            if postWakeDelay > 0 { Thread.sleep(forTimeInterval: postWakeDelay) }
+        }
         // 唤醒期间用户可能自己解锁了：再确认一次，否则密码会被当成键盘输入落到前台应用里。
         guard isScreenLocked() else { throw UnlockFailure.screenNotLocked }
 

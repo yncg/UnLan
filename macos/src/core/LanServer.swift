@@ -22,6 +22,8 @@ final class LanServer {
     var onLog: ((String) -> Void)?
     var onActivity: ((Activity) -> Void)?
     var onListeningChanged: ((Bool) -> Void)?
+    /// 监听被系统挂起（最常见：还没给「本地网络」权限）
+    var onWaiting: ((String) -> Void)?
 
     let port: UInt16
     var dryRun: Bool
@@ -88,6 +90,11 @@ final class LanServer {
             case .cancelled:
                 self.running = false
                 self.onListeningChanged?(false)
+            case .waiting(let error):
+                self.running = false
+                self.emit("监听被挂起：\(error.localizedDescription)（多半是缺「本地网络」权限）")
+                self.onWaiting?(error.localizedDescription)
+                self.onListeningChanged?(false)
             default:
                 break
             }
@@ -131,6 +138,7 @@ final class LanServer {
         var buffer = Data()
         var stage: Stage = .awaitHello
         var issuedNonce: String?
+        let openedAt = Date()
         let deadline = Date().addingTimeInterval(8)
 
         func send(_ object: [String: Any], close: Bool) {
@@ -198,11 +206,13 @@ final class LanServer {
                 do {
                     let outcome = try unlocker.unlock(dryRun: dryRun)
                     resetFailures()
-                    emit("解锁成功（\(outcome)）")
+                    let elapsed = Int(Date().timeIntervalSince(openedAt) * 1000)
+                    emit("解锁成功（\(outcome)，连接到此共 \(elapsed) ms）")
                     record("已解锁这台 Mac", ok: true)
                     send(["v": 1, "t": "result", "ok": true, "reason": outcome], close: true)
                 } catch let failure as UnlockFailure {
-                    emit("解锁被拒：\(failure.reason)")
+                    let elapsed = Int(Date().timeIntervalSince(openedAt) * 1000)
+                    emit("解锁被拒：\(failure.reason)（\(elapsed) ms）")
                     fail(failure.reason, note: Self.describe(failure.reason))
                 } catch {
                     emit("解锁出错：\(error.localizedDescription)")
