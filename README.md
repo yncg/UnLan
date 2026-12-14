@@ -1,6 +1,6 @@
 # UnLan — 同一 WiFi 下点一下就解锁 Mac
 
-当前版本：1.1（VERSION 文件为唯一来源，versionCode 2）
+当前版本：1.2（VERSION 文件为唯一来源，versionCode 3）
 
 只有一个功能：**打开安卓 App，点「解锁」，Mac 亮起来并输入密码进入桌面。**
 
@@ -12,21 +12,46 @@
 ## 组成
 
 ```
-macos/     unlan 守护进程（Swift，无第三方依赖）+ LaunchAgent 安装脚本
+macos/     Swift 菜单栏 App（UnLan.app）+ 同一套核心的 unlan 命令行
 android/   安卓客户端（纯 Java + 原生控件，aapt2/javac/d8 直接打包，不用 Gradle）
 scripts/   协议自检脚本
 ```
+
+## 电脑端怎么用
+
+装好后 **菜单栏右侧有个开着的锁**（暂停时变成打了斜杠的锁）。点它弹出面板：
+
+| 面板里 | 作用 |
+|---|---|
+| 右上角开关 | 暂停/启用解锁服务（关掉就不再监听） |
+| 配对码 / 复制 / 换一个 | 抄到手机 App 里；换一个后手机要重填 |
+| 登录密码 设置/更换 | 存进 Keychain（本机、不随 iCloud 同步） |
+| 辅助功能 去授权 | 直接打开系统设置的辅助功能页 |
+| 最近活动 | 每次成功/被拒都有一行，带时间 |
+| 屏幕已锁 / 未锁 | 当前锁屏状态（没锁时不会输入任何内容） |
+| 退出 | 真正退出（不会被自动拉起） |
+
+图标状态：正在监听 = 开锁，暂停 = 带斜杠的锁。登录时自动启动（LaunchAgent `com.unlan.agent`）。
 
 ## 装 Mac 端
 
 ```bash
 cd macos && ./build.sh --install
-unlan code            # 抄下配对码
-unlan set-password    # 存登录密码
 ```
 
-然后把 `~/Library/Application Support/UnLan/unlan` 加到
+装到 `/Applications/UnLan.app`，注册登录自启并立即启动；菜单栏出现图标。
+然后在面板里：抄配对码 → 点「去授权」把 `UnLan.app` 加进
 **系统设置 → 隐私与安全性 → 辅助功能**（不给权限就只能连接、不能输入密码）。
+
+命令行工具仍在（`unlan`），面板能做的事都能用命令做，方便脚本化：
+
+| 命令 | 作用 |
+|---|---|
+| `unlan code` / `unlan reset` | 显示 / 更换配对码 |
+| `unlan set-password` / `unlan clear-password` | 存 / 删登录密码 |
+| `unlan status` / `unlan version` | 看状态 / 版本 |
+| `unlan unlock --dry-run` | 本地试一次，只检查不输入 |
+| `unlan serve [--dry-run] [--port N]` | 前台跑服务（调试用，和面板同时开会抢端口） |
 
 ## 装手机端
 
@@ -37,18 +62,6 @@ adb install -r ../dist/unlan.apk
 
 打开 App：填一次配对码，Mac 地址由局域网自动发现（也可以手填 `192.168.0.126` 或 `192.168.0.126:47123`），
 之后每次只要点那个大按钮。
-
-## 命令
-
-| 命令 | 作用 |
-|---|---|
-| `unlan serve [--dry-run] [--port N]` | 启动服务（LaunchAgent 已在跑，一般不用手敲） |
-| `unlan code` | 显示当前配对码 |
-| `unlan reset` | 换新配对码（手机要重填） |
-| `unlan set-password` | 保存登录密码到 Keychain |
-| `unlan unlock --dry-run` | 本地试一次，只检查不输入 |
-| `unlan status` | 看权限、密码、锁屏状态 |
-| `unlan version` | 显示版本号 |
 
 ## 协议
 
@@ -69,7 +82,8 @@ mac -> phone  {"v":1,"t":"result","ok":true,"reason":"unlocked"}
 2. **近场判断只有「同一网段」**，不是蓝牙 RSSI。同一个 WiFi 里的人（含访客网络里的设备）都能试着连，唯一拦路的是配对码。
 3. **macOS 睡眠时 Wi-Fi 断开**，这台机器叫不醒；休眠唤醒后 App 要重连。路由器开了 AP 隔离（客户端隔离）也一样连不上。
 4. **配对码 80 位**，靠 HMAC 常数时间比较 + 5 次锁 60 秒防爆破，适合家里，不适合公共 WiFi。
-5. **重建二进制后辅助功能权限可能要重给**（TCC 认路径 + 代码哈希）。
+5. **重新安装 App 后辅助功能权限可能要重给**（TCC 认路径 + 代码签名哈希，ad-hoc 签名每次重建都会变），在辅助功能列表里删掉再加一次即可。
+6. **只有一个实例**：App 内部用文件锁防重复启动，菜单栏不会挂两把锁。
 
 ## 自检
 

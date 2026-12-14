@@ -9,9 +9,24 @@ import Network
 ///   mac -> phone  {"v":1,"t":"result","ok":true/false,"reason":"..."}
 /// 签名内容：UNLAN-V1|<nonce>|<macId>，密钥是配对码里的 10 字节。
 final class LanServer {
-    private let port: UInt16
+    struct Activity {
+        let text: String
+        let ok: Bool
+        let date: Date
+    }
+
+    static let defaultPort: UInt16 = 47123
+    static let bonjourType = "_unlan._tcp"
+
+    /// 状态与活动都从这里出去；App 会转到主线程刷新界面。
+    var onLog: ((String) -> Void)?
+    var onActivity: ((Activity) -> Void)?
+    var onListeningChanged: ((Bool) -> Void)?
+
+    let port: UInt16
+    var dryRun: Bool
+
     private let unlocker: Unlocker
-    private let dryRun: Bool
     private let secret: Data
     private let macId: String
     private let serviceName: String
@@ -22,12 +37,13 @@ final class LanServer {
     private var failureTimes: [Date] = []
     private var lockedUntil: Date?
     private var listener: NWListener?
+    private var running = false
 
     private let nonceTTL: TimeInterval = 20
     private let maxFailures = 5
     private let lockoutSeconds: TimeInterval = 60
 
-    init(port: UInt16, dryRun: Bool, unlocker: Unlocker = Unlocker()) {
+    init(port: UInt16 = LanServer.defaultPort, dryRun: Bool = false, unlocker: Unlocker = Unlocker()) {
         self.port = port
         self.dryRun = dryRun
         self.unlocker = unlocker
@@ -36,39 +52,72 @@ final class LanServer {
         self.serviceName = Host.current().localizedName ?? "Mac"
     }
 
-    func run() throws {
+    var displayName: String { serviceName }
+    var identity: String { macId }
+
+    // MARK: - 生命周期
+
+    /// 只启动监听、不阻塞。GUI 用这个。
+    func start() throws {
+        guard !running else { return }
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
             throw NSError(domain: "UnLan", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "invalid port \(port)"])
+                          userInfo: [NSLocalizedDescriptionKey: "端口号无效：\(port)"])
         }
         let listener = try NWListener(using: params, on: nwPort)
-        listener.service = NWListener.Service(name: serviceName, type: "_unlan._tcp")
+        listener.service = NWListener.Service(name: serviceName, type: Self.bonjourType)
         listener.newConnectionHandler = { [weak self] connection in
             self?.accept(connection)
         }
-        listener.stateUpdateHandler = { state in
+        listener.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
             switch state {
             case .ready:
-                log("listening on tcp/\(self.port) as \"\(self.serviceName)\" (Bonjour _unlan._tcp)")
-                log("macId=\(self.macId) dryRun=\(self.dryRun)")
-                if !self.unlocker.isAccessibilityTrusted() {
-                    log("WARN: 还没有辅助功能权限，解锁会失败（系统设置 > 隐私与安全性 > 辅助功能 里加上本程序）")
-                }
-                if PasswordStore.load() == nil {
-                    log("WARN: 还没设置登录密码，先执行 unlan set-password")
-                }
+                self.running = true
+                self.emit("监听 tcp/\(self.port)，Bonjour \(Self.bonjourType)")
+                self.onListeningChanged?(true)
+                self.reportEnvironment()
             case .failed(let error):
-                log("listener failed: \(error)")
-                exit(1)
+                self.running = false
+                self.emit("监听失败：\(error.localizedDescription)")
+                self.onListeningChanged?(false)
+            case .cancelled:
+                self.running = false
+                self.onListeningChanged?(false)
             default:
                 break
             }
         }
-        listener.start(queue: queue)
         self.listener = listener
+        listener.start(queue: queue)
+    }
+
+    func stop() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.listener?.cancel()
+            self.listener = nil
+            self.running = false
+            self.emit("已停止监听")
+            self.onListeningChanged?(false)
+        }
+    }
+
+    /// CLI 用：启动后不返回。
+    func run() throws {
+        try start()
         dispatchMain()
+    }
+
+    private func reportEnvironment() {
+        if !unlocker.isAccessibilityTrusted() {
+            emit("提示：未获得「辅助功能」权限，解锁会被拒绝")
+        }
+        if PasswordStore.load() == nil {
+            emit("提示：还没有保存登录密码，解锁会被拒绝")
+        }
     }
 
     // MARK: - 连接处理
@@ -91,7 +140,8 @@ final class LanServer {
             })
         }
 
-        func fail(_ reason: String, close: Bool = true) {
+        func fail(_ reason: String, close: Bool = true, note: String? = nil) {
+            if let note { record(note, ok: false) }
             send(["v": 1, "t": "result", "ok": false, "reason": reason], close: close)
         }
 
@@ -125,34 +175,35 @@ final class LanServer {
                 }
                 guard mac == macId, nonce == issuedNonce else {
                     noteFailure()
-                    fail("bad_challenge")
+                    fail("bad_challenge", note: "握手对不上，已拒绝")
                     return
                 }
                 if let lockout = lockedUntil, lockout > Date() {
-                    fail("rate_limited")
+                    fail("rate_limited", note: "失败次数过多，暂时锁定")
                     return
                 }
                 guard consumeNonce(nonce) else {
                     noteFailure()
-                    fail("nonce_expired_or_used")
+                    fail("nonce_expired_or_used", note: "挑战过期或重复使用")
                     return
                 }
                 guard verify(signature: signature, nonce: nonce) else {
                     noteFailure()
-                    log("unlock refused: bad signature")
-                    fail("bad_signature")
+                    emit("解锁被拒：签名不匹配")
+                    fail("bad_signature", note: "配对码不匹配")
                     return
                 }
                 do {
                     let outcome = try unlocker.unlock(dryRun: dryRun)
-                    log("unlock ok (\(outcome))")
+                    emit("解锁成功（\(outcome)）")
+                    record("已解锁这台 Mac", ok: true)
                     send(["v": 1, "t": "result", "ok": true, "reason": outcome], close: true)
                 } catch let failure as UnlockFailure {
-                    log("unlock refused: \(failure.reason)")
-                    fail(failure.reason)
+                    emit("解锁被拒：\(failure.reason)")
+                    fail(failure.reason, note: Self.describe(failure.reason))
                 } catch {
-                    log("unlock error: \(error)")
-                    fail("internal_error")
+                    emit("解锁出错：\(error.localizedDescription)")
+                    fail("internal_error", note: "内部错误")
                 }
 
             default:
@@ -230,7 +281,33 @@ final class LanServer {
         if failureTimes.count >= maxFailures {
             lockedUntil = Date().addingTimeInterval(lockoutSeconds)
             failureTimes.removeAll()
-            log("too many failures, locked for \(Int(lockoutSeconds))s")
+            emit("失败次数过多，锁定 \(Int(lockoutSeconds)) 秒")
+        }
+    }
+
+    // MARK: - 输出
+
+    private func emit(_ message: String) {
+        log(message)
+        onLog?(message)
+    }
+
+    private func record(_ text: String, ok: Bool) {
+        onActivity?(Activity(text: text, ok: ok, date: Date()))
+    }
+
+    static func describe(_ reason: String) -> String {
+        switch reason {
+        case "mac_not_locked": return "屏幕没锁，什么也没做"
+        case "accessibility_missing": return "缺少辅助功能权限"
+        case "password_not_set": return "还没保存登录密码"
+        case "secure_input_active": return "处于安全输入状态"
+        case "keyboard_event_failed": return "键盘事件发送失败"
+        case "bad_signature": return "配对码不匹配"
+        case "bad_challenge": return "握手对不上"
+        case "nonce_expired_or_used": return "挑战过期或重复使用"
+        case "rate_limited": return "失败过多，暂时锁定"
+        default: return reason
         }
     }
 }
